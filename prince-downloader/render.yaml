@@ -3,6 +3,8 @@ services:
     name: prince-downloader
     runtime: docker
     plan: free
+    dockerfilePath: ./prince-downloader/Dockerfile
+    dockerContext: ./prince-downloader
     healthCheckPath: /health
     envVars:
       - key: DOWNLOAD_DIR
