@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prince Downloader — paste a link, keep the file</title>
+<meta name="description" content="Download video or audio from YouTube, Instagram, Pinterest and 1,000+ sites, at the quality the video actually offers. Free, no sign-up.">
+<style>
+  :root{--paper:#faf8f2;--ink:#1a1712;--red:#b91c1c;--line:#e2dccb;--muted:#7a7263}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+       font-family:Georgia,'Times New Roman',serif;-webkit-font-smoothing:antialiased}
+  main{max-width:720px;margin:0 auto;padding:48px 22px 72px}
+  .top{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid var(--ink);
+       padding-bottom:10px;font-family:ui-monospace,Menlo,monospace;font-size:12px;
+       letter-spacing:.14em;text-transform:uppercase}
+  h1{font-size:clamp(42px,8.5vw,76px);line-height:1.02;margin:52px 0 14px;font-weight:400}
+  h1 em{font-style:italic}
+  .sub{font-size:18px;line-height:1.55;color:#3d382e;max-width:32em;margin:0 0 44px}
+  .bar{display:flex;gap:0;border-bottom:2px solid var(--ink)}
+  .bar input{flex:1;min-width:0;font:inherit;font-size:19px;padding:14px 2px;background:transparent;
+        border:0;outline:none;border-radius:0;color:var(--ink)}
+  .bar input::placeholder{color:#a89f8c}
+  .bar button{font:inherit;font-size:17px;padding:14px 4px 14px 18px;background:none;border:0;
+        cursor:pointer;color:var(--red);white-space:nowrap}
+  .bar button:disabled{color:var(--muted);cursor:wait}
+  .bar:focus-within{border-bottom-color:var(--red)}
+  #msg{margin-top:20px;font-size:16px;line-height:1.5;color:var(--muted);display:none}
+  #msg.err{color:var(--red)}
+  #result{display:none;margin-top:40px}
+  .head{display:flex;gap:18px;align-items:flex-start}
+  .head img{width:168px;aspect-ratio:16/9;object-fit:cover;display:block;flex:none}
+  .title{font-size:21px;line-height:1.35}
+  .meta{margin-top:6px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;color:var(--muted)}
+  .opts{margin-top:30px;border-top:1px solid var(--line)}
+  .opt{display:flex;align-items:baseline;gap:14px;width:100%;text-align:left;background:none;
+       border:0;border-bottom:1px solid var(--line);padding:16px 2px;cursor:pointer;
+       font:inherit;color:var(--ink)}
+  .opt:hover .q{color:var(--red)}
+  .opt:disabled{cursor:wait;opacity:.55}
+  .q{font-size:21px;min-width:118px}
+  .d{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;color:var(--muted);flex:1}
+  .dl{font-size:16px;color:var(--red);white-space:nowrap}
+  .note{margin-top:56px;border-top:1px solid var(--line);padding-top:16px;
+        color:var(--muted);font-size:14.5px;line-height:1.6;max-width:38em}
+  @media(max-width:560px){.head{flex-direction:column}.head img{width:100%}
+    .q{min-width:96px;font-size:19px}}
+</style></head><body><main>
+  <div class="top"><span>Prince Downloader</span><span>Free · No sign-up</span></div>
+  <h1>Paste a link.<br><em>Keep the file.</em></h1>
+  <p class="sub">Video or audio from YouTube, Instagram, Pinterest and 1,000+ sites —
+     at the quality the video actually offers.</p>
+
+  <div class="bar">
+    <input id="url" type="url" placeholder="Paste your link here" autocomplete="off"
+           spellcheck="false" aria-label="Video or audio link">
+    <button id="go">Check link</button>
+  </div>
+  <div id="msg"></div>
+
+  <section id="result">
+    <div class="head">
+      <img id="thumb" alt="" hidden>
+      <div>
+        <div class="title" id="title"></div>
+        <div class="meta" id="meta"></div>
+      </div>
+    </div>
+    <div class="opts" id="opts"></div>
+  </section>
+
+  <p class="note">Private, login-only and DRM-protected videos can't be downloaded —
+     the site itself blocks them. Only save content you have the right to keep.</p>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+let checkedUrl='',busy=false;
+const fmtDur=s=>{if(!s)return'';s=Math.round(s);const h=Math.floor(s/3600),
+  m=Math.floor(s%3600/60),x=s%60;
+  return h?h+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')
+          :m+':'+String(x).padStart(2,'0')};
+const fmtSize=b=>!b?'':b>1073741824?(b/1073741824).toFixed(1)+' GB'
+  :b>1048576?Math.round(b/1048576)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
+  '"':'&quot;',"'":'&#39;'}[c]));
+function showMsg(t,err){const m=$('#msg');m.textContent=t;m.className=err?'err':'';
+  m.style.display=t?'block':'none'}
+
+async function check(){
+  const url=$('#url').value.trim();
+  if(!url||busy||url===checkedUrl)return;
+  if(!/^https?:\/\/\S+$/.test(url)){showMsg('That does not look like a link. Paste the full https:// address.',true);return}
+  busy=true;$('#go').disabled=true;$('#go').textContent='Checking…';
+  $('#result').style.display='none';showMsg('Reading the link…');
+  try{
+    const r=await fetch('/api/info?url='+encodeURIComponent(url)),d=await r.json();
+    if(!r.ok||d.error)throw new Error(d.error||'This link could not be read.');
+    checkedUrl=url;showMsg('');
+    const t=$('#thumb');
+    if(d.thumbnail){t.src=d.thumbnail;t.hidden=false}else t.hidden=true;
+    $('#title').textContent=d.title||'Untitled';
+    $('#meta').textContent=[d.site,d.uploader,fmtDur(d.duration)].filter(Boolean).join('  ·  ');
+    const opts=$('#opts');opts.innerHTML='';
+    (d.qualities||[]).forEach(q=>{
+      const b=document.createElement('button');b.className='opt';
+      b.innerHTML='<span class="q">'+esc(q.label)+'</span><span class="d">'+
+        esc([q.detail,fmtSize(q.size)].filter(Boolean).join('  ·  '))+
+        '</span><span class="dl">Download ↓</span>';
+      b.onclick=()=>download(url,{mode:'video',quality:String(q.height)},b);
+      opts.appendChild(b);
+    });
+    if(d.has_audio){
+      [['mp3','Audio only · MP3'],['m4a','Audio only · M4A']].forEach(([mode,label])=>{
+        const b=document.createElement('button');b.className='opt';
+        b.innerHTML='<span class="q">Audio</span><span class="d">'+
+          esc([label.split('· ')[1],d.audio_bitrate?Math.round(d.audio_bitrate)+' kbps':'',
+               fmtSize(d.audio_size)].filter(Boolean).join('  ·  '))+
+          '</span><span class="dl">Download ↓</span>';
+        b.onclick=()=>download(url,{mode,quality:'max'},b);
+        opts.appendChild(b);
+      });
+    }
+    if(!opts.children.length)showMsg('No downloadable video or audio was found at this link.',true);
+    else $('#result').style.display='block';
+  }catch(e){showMsg(e.message,true)}
+  busy=false;$('#go').disabled=false;$('#go').textContent='Check link';
+}
+
+async function download(url,payload,btn){
+  if(busy)return;busy=true;
+  document.querySelectorAll('.opt').forEach(b=>b.disabled=true);
+  const dl=btn.querySelector('.dl');dl.textContent='Starting…';
+  try{
+    const r=await fetch('/api/download',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({url,...payload})}),d=await r.json();
+    if(!r.ok||d.error)throw new Error(d.error||'Download could not start.');
+    const tick=setInterval(async()=>{
+      try{
+        const j=await(await fetch('/api/job/'+d.job)).json();
+        if(j.status==='running'){dl.textContent=j.progress||'Downloading…';return}
+        clearInterval(tick);busy=false;
+        document.querySelectorAll('.opt').forEach(b=>b.disabled=false);
+        if(j.status==='done'){
+          dl.textContent='Save file ↓';
+          const a=document.createElement('a');a.href='/api/file/'+d.job;
+          a.download=j.name||'';document.body.appendChild(a);a.click();a.remove();
+          showMsg('Done — '+(j.name||'your file')+' ('+fmtSize(j.size)+'). If the save did not start, tap Download again.');
+        }else{dl.textContent='Download ↓';showMsg(j.error||'Download failed. Try another quality.',true)}
+      }catch(e){clearInterval(tick);busy=false;
+        document.querySelectorAll('.opt').forEach(b=>b.disabled=false);
+        dl.textContent='Download ↓';showMsg('Connection lost while downloading. Try again.',true)}
+    },900);
+  }catch(e){busy=false;document.querySelectorAll('.opt').forEach(b=>b.disabled=false);
+    dl.textContent='Download ↓';showMsg(e.message,true)}
+}
+
+$('#go').onclick=check;
+$('#url').addEventListener('keydown',e=>{if(e.key==='Enter')check()});
+$('#url').addEventListener('paste',()=>setTimeout(check,60));
+$('#url').addEventListener('input',()=>{if($('#url').value.trim()!==checkedUrl){
+  checkedUrl='';$('#result').style.display='none';showMsg('')}});
+</script></body></html>
